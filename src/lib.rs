@@ -787,10 +787,9 @@ pub fn find_python() -> Option<String> {
             return Some(exe.to_string_lossy().to_string());
         }
     }
-    if let Ok(out) = std::process::Command::new("python")
-        .arg("--version")
-        .output()
-    {
+    let mut sonde = std::process::Command::new("python");
+    hide_console(&mut sonde);
+    if let Ok(out) = sonde.arg("--version").output() {
         if out.status.success() {
             return Some("python".to_string());
         }
@@ -856,6 +855,19 @@ fn python_env() -> Vec<(&'static str, String)> {
     env
 }
 
+/// Pas de fenêtre de console qui clignote sous Windows, même lancé d'un
+/// serveur qui n'a pas de console à prêter.
+fn hide_console(command: &mut std::process::Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
 /// Lancer `python -c <script>`, lui donner le texte sur l'entrée standard.
 ///
 /// En cas d'échec on rend la fin de la sortie d'erreur : une trace Python
@@ -863,7 +875,9 @@ fn python_env() -> Vec<(&'static str, String)> {
 async fn run_python(python: &str, script: &str, text: &str) -> Result<(), String> {
     use tokio::io::AsyncWriteExt;
 
-    let mut child = tokio::process::Command::new(python)
+    let mut commande = std::process::Command::new(python);
+    hide_console(&mut commande);
+    let mut child = tokio::process::Command::from(commande)
         .envs(python_env())
         .arg("-c")
         .arg(script)
